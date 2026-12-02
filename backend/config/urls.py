@@ -28,6 +28,7 @@ urlpatterns = [
     path('api/v1/comments/', include('comments.urls')),
     path('api/v1/attachments/', include('attachments.urls')),
     path('api/v1/notifications/', include('notifications.urls')),
+    path('api/v1/analytics/', include('analytics.urls')),
 ]
 
 if settings.DEBUG:

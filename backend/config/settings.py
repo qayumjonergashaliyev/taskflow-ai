@@ -47,6 +47,7 @@ INSTALLED_APPS = [
     'attachments',
     'notifications',
     'django_celery_beat',
+    'analytics',
 ]
 
 MIDDLEWARE = [
