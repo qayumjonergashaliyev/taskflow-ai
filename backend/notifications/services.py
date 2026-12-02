@@ -1,8 +1,10 @@
-
+from functools import partial
+from django.db import transaction
 from rest_framework.exceptions import NotFound
 
 from .models import Notification
 from .selectors import get_notification_by_id
+from .tasks import create_notification_task
 
 
 def create_notification(
@@ -13,12 +15,17 @@ def create_notification(
     message,
     related_task=None
 ):
-    return Notification.objects.create(
-        recipient=recipient,
-        notification_type=notification_type,
-        title=title,
-        message=message,
-        related_task=related_task
+    transaction.on_commit(
+        partial(
+            create_notification_task.delay,
+            recipient_id=recipient.id,
+            notification_type=notification_type,
+            title=title,
+            message=message,
+            related_task_id=(
+                related_task.id if related_task else None
+            )
+        )
     )
 
 
@@ -59,7 +66,6 @@ def delete_notification(*, user, notification_id):
         raise NotFound('Notification not found.')
 
     notification.delete()
-
 
 
 def notify_task_assigned(*, task, assigned_by):

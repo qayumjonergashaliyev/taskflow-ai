@@ -8,6 +8,8 @@ from projects.models import Project
 from tasks.models import Task
 from comments.models import Comment
 
+from django.test import override_settings
+
 User = get_user_model()
 
 
@@ -142,20 +144,22 @@ class CommentAPITests(APITestCase):
         })
 
         self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
-
+    
+    @override_settings(CELERY_TASK_ALWAYS_EAGER=True)
     def test_task_creator_receives_comment_notification(self):
         from notifications.models import Notification
 
         self.client.force_authenticate(user=self.member)
 
-        response = self.client.post(
-            '/api/v1/comments/',
-            {
-                'task': self.task.id,
-                'content': 'This is a test comment.'
-            },
-            format='json'
-        )
+        with self.captureOnCommitCallbacks(execute=True):
+            response = self.client.post(
+                '/api/v1/comments/',
+                {
+                    'task': self.task.id,
+                    'content': 'This is a test comment.'
+                },
+                format='json'
+            )
 
         self.assertEqual(response.status_code, 201)
 
