@@ -48,6 +48,7 @@ INSTALLED_APPS = [
     'notifications',
     'django_celery_beat',
     'analytics',
+    'ai_assistant',
 ]
 
 MIDDLEWARE = [
