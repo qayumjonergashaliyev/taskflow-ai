@@ -3,8 +3,8 @@ from rest_framework import generics, status
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
-from rest_framework.exceptions import ValidationError
-
+from rest_framework.exceptions import ValidationError, APIException
+from .ai_service import generate_ai_reply
 from .models import AIConversation, AIMessage, AIPlan
 from .serializers import (
     AIConversationSerializer,
@@ -21,6 +21,8 @@ from .services import (
     create_conversation,
     create_message,
     update_ai_plan_status,
+    execute_ai_plan,
+    generate_ai_plan,
 )
 
 
@@ -76,15 +78,35 @@ class AIConversationMessageView(APIView):
         serializer = AIMessageSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
 
-        message = create_message(
+        user_message = create_message(
             user=request.user,
             conversation_id=conversation_id,
             role=AIMessage.Role.USER,
             content=serializer.validated_data['content']
         )
 
-        output = AIMessageSerializer(message)
-        return Response(output.data, status=status.HTTP_201_CREATED)
+        conversation = get_conversation_by_id(
+            user=request.user,
+            conversation_id=conversation_id
+        )
+
+        try:
+            assistant_message = generate_ai_reply(
+                conversation=conversation
+            )
+        except APIException:
+            user_message.delete()
+            raise
+
+        return Response(
+            {
+                'user_message': AIMessageSerializer(user_message).data,
+                'assistant_message': AIMessageSerializer(
+                    assistant_message
+                ).data,
+            },
+            status=status.HTTP_201_CREATED
+        )
 
 
 class AIPlanListView(generics.ListAPIView):
@@ -99,21 +121,54 @@ class AIPlanActionView(APIView):
     permission_classes = [IsAuthenticated]
 
     def post(self, request, plan_id, action):
-        actions = {
-            'approve': AIPlan.Status.APPROVED,
-            'reject': AIPlan.Status.REJECTED,
-        }
+        if action == 'execute':
+            plan = execute_ai_plan(
+                user=request.user,
+                plan_id=plan_id,
+            )
+        else:
+            actions = {
+                'approve': AIPlan.Status.APPROVED,
+                'reject': AIPlan.Status.REJECTED,
+            }
 
-        new_status = actions.get(action)
+            new_status = actions.get(action)
 
-        if new_status is None:
-            raise ValidationError('Invalid plan action.')
+            if new_status is None:
+                raise ValidationError('Invalid plan action.')
 
-        plan = update_ai_plan_status(
-            user=request.user,
-            plan_id=plan_id,
-            new_status=new_status
-        )
+            plan = update_ai_plan_status(
+                user=request.user,
+                plan_id=plan_id,
+                new_status=new_status,
+            )
 
         serializer = AIPlanSerializer(plan)
         return Response(serializer.data)
+
+class AIGeneratePlanView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request, conversation_id):
+        conversation = get_conversation_by_id(
+            user=request.user,
+            conversation_id=conversation_id,
+        )
+
+        if conversation is None:
+            return Response(
+                {'detail': 'Conversation not found.'},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+
+        plan = generate_ai_plan(
+            user=request.user,
+            conversation_id=conversation_id,
+        )
+
+        serializer = AIPlanSerializer(plan)
+
+        return Response(
+            serializer.data,
+            status=status.HTTP_201_CREATED,
+        )

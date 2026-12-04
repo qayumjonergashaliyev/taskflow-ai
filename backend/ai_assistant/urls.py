@@ -5,6 +5,7 @@ from .views import (
     AIConversationMessageView,
     AIPlanListView,
     AIPlanActionView,
+    AIGeneratePlanView,
 )
 
 urlpatterns = [
@@ -27,5 +28,10 @@ urlpatterns = [
         'plans/<int:plan_id>/<str:action>/',
         AIPlanActionView.as_view(),
         name='ai-plan-action'
+    ),
+    path(
+        'conversations/<int:conversation_id>/generate-plan/',
+        AIGeneratePlanView.as_view(),
+        name='ai-generate-plan'
     ),
 ]
