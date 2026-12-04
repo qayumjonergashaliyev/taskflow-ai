@@ -91,6 +91,11 @@ class AIPlan(models.Model):
     title = models.CharField(max_length=200)
     description = models.TextField(blank=True)
     actions = models.JSONField(default=list)
+    actions_hash = models.CharField(
+        max_length=64,
+        blank=True,
+        default='',
+    )
     status = models.CharField(
         max_length=20,
         choices=Status.choices,
@@ -126,6 +131,7 @@ class AIActionLog(models.Model):
         default=Status.PENDING
     )
     created_at = models.DateTimeField(auto_now_add=True)
+    error_message = models.TextField(blank=True, default='')
 
     class Meta:
         ordering = ['-created_at']

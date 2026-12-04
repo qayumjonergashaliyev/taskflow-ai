@@ -147,7 +147,7 @@ class AIPlanActionView(APIView):
             )
 
         serializer = AIPlanSerializer(plan)
-        return Response(serializer.data)
+        return Response(serializer.data, status=status.HTTP_200_OK)
 
 class AIGeneratePlanView(APIView):
     permission_classes = [IsAuthenticated]

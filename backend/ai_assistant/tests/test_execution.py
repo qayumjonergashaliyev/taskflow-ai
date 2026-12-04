@@ -1,9 +1,14 @@
+from unittest.mock import patch
+
 from django.contrib.auth import get_user_model
 from django.test import TestCase
+from rest_framework.exceptions import ValidationError, PermissionDenied
 
-from rest_framework.exceptions import ValidationError
-
-from ai_assistant.models import AIConversation, AIPlan
+from ai_assistant.models import (
+    AIConversation,
+    AIPlan,
+    AIActionLog,
+)
 from ai_assistant.services import execute_ai_plan
 from projects.models import Project
 from workspaces.models import Workspace, WorkspaceMembership
@@ -57,6 +62,15 @@ class AIPlanExecutionTests(TestCase):
             ],
         )
 
+    def approve_plan(self):
+        from ai_assistant.services import update_ai_plan_status
+
+        return update_ai_plan_status(
+            user=self.owner,
+            plan_id=self.plan.id,
+            new_status=AIPlan.Status.APPROVED,
+        )
+
     def test_pending_plan_cannot_be_executed(self):
         with self.assertRaises(ValidationError):
             execute_ai_plan(
@@ -67,10 +81,7 @@ class AIPlanExecutionTests(TestCase):
         self.assertEqual(Project.objects.count(), 0)
 
     def test_other_user_cannot_execute_plan(self):
-        from rest_framework.exceptions import PermissionDenied
-
-        self.plan.status = AIPlan.Status.APPROVED
-        self.plan.save(update_fields=['status'])
+        self.approve_plan()
 
         with self.assertRaises(PermissionDenied):
             execute_ai_plan(
@@ -81,15 +92,18 @@ class AIPlanExecutionTests(TestCase):
         self.assertEqual(Project.objects.count(), 0)
 
     def test_approved_plan_executes_successfully(self):
-        self.plan.status = AIPlan.Status.APPROVED
-        self.plan.save(update_fields=['status'])
+        self.approve_plan()
 
         result = execute_ai_plan(
             user=self.owner,
             plan_id=self.plan.id,
         )
 
-        self.assertEqual(result.status, AIPlan.Status.EXECUTED)
+        self.assertEqual(
+            result.status,
+            AIPlan.Status.EXECUTED,
+        )
+
         self.assertTrue(
             Project.objects.filter(
                 workspace=self.workspace,
@@ -98,8 +112,11 @@ class AIPlanExecutionTests(TestCase):
             ).exists()
         )
 
+    
     def test_invalid_action_rolls_back_transaction(self):
-        self.plan.status = AIPlan.Status.APPROVED
+        self.approve_plan()
+
+        self.plan.refresh_from_db()
         self.plan.actions = [
             {
                 'action_type': 'create_project',
@@ -111,7 +128,13 @@ class AIPlanExecutionTests(TestCase):
                 'action_type': 'unsupported_action',
             },
         ]
-        self.plan.save()
+
+        from ai_assistant.services import calculate_actions_hash
+
+        self.plan.actions_hash = calculate_actions_hash(
+            self.plan.actions
+        )
+        self.plan.save(update_fields=['actions', 'actions_hash'])
 
         with self.assertRaises(ValidationError):
             execute_ai_plan(
@@ -122,11 +145,14 @@ class AIPlanExecutionTests(TestCase):
         self.assertEqual(Project.objects.count(), 0)
 
         self.plan.refresh_from_db()
-        self.assertEqual(self.plan.status, AIPlan.Status.APPROVED)
+
+        self.assertEqual(
+            self.plan.status,
+            AIPlan.Status.APPROVED,
+        )
 
     def test_executed_plan_cannot_execute_again(self):
-        self.plan.status = AIPlan.Status.APPROVED
-        self.plan.save(update_fields=['status'])
+        self.approve_plan()
 
         execute_ai_plan(
             user=self.owner,
@@ -140,3 +166,38 @@ class AIPlanExecutionTests(TestCase):
             )
 
         self.assertEqual(Project.objects.count(), 1)
+
+    @patch(
+        'ai_assistant.services.execute_action',
+        side_effect=RuntimeError('Simulated execution failure'),
+    )
+    def test_failed_execution_creates_failed_action_log(
+        self,
+        mock_execute,
+    ):
+        self.approve_plan()
+
+        with self.assertRaises(RuntimeError):
+            execute_ai_plan(
+                user=self.owner,
+                plan_id=self.plan.id,
+            )
+
+        self.plan.refresh_from_db()
+
+        self.assertEqual(
+            self.plan.status,
+            AIPlan.Status.APPROVED,
+        )
+
+        failed_log = AIActionLog.objects.get(
+            plan=self.plan,
+            status=AIActionLog.Status.FAILED,
+        )
+
+        self.assertEqual(
+            failed_log.error_message,
+            'Simulated execution failure',
+        )
+
+        self.assertEqual(Project.objects.count(), 0)

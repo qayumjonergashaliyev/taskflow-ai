@@ -1,4 +1,5 @@
 from django.db import transaction
+from rest_framework import status
 from rest_framework.exceptions import (
     APIException,
     PermissionDenied,
@@ -15,7 +16,8 @@ from .selectors import get_conversation_by_id, get_plan_by_id
 from .tools.executor import execute_action
 from .tools.planner import prepare_ai_plan
 from .providers.factory import get_ai_provider
-
+import hashlib
+import json
 
 @transaction.atomic
 def create_conversation(*, user, title='New conversation'):
@@ -158,81 +160,154 @@ def generate_ai_plan(*, user, conversation_id):
 
 @transaction.atomic
 def update_ai_plan_status(*, user, plan_id, new_status):
-    plan = get_plan_by_id(
-        user=user,
-        plan_id=plan_id,
-    )
+    plan = AIPlan.objects.select_for_update().filter(
+        created_by=user,
+        id=plan_id,
+    ).first()
 
     if plan is None:
         raise PermissionDenied(
             'Plan not found or access denied.'
         )
-
-    allowed_statuses = {
-        AIPlan.Status.APPROVED,
-        AIPlan.Status.REJECTED,
-    }
-
-    if new_status not in allowed_statuses:
-        raise ValidationError('Invalid plan status.')
 
     if plan.status != AIPlan.Status.PENDING:
         raise ValidationError(
-            'This plan has already been reviewed.'
+            'Only pending plans can be updated.'
         )
+
+    if new_status == AIPlan.Status.APPROVED:
+        if not isinstance(plan.actions, list) or not plan.actions:
+            raise ValidationError(
+                'Plan has no valid actions.'
+            )
+
+        plan.actions_hash = calculate_actions_hash(
+            plan.actions
+        )
+
+    elif new_status != AIPlan.Status.REJECTED:
+        raise ValidationError('Invalid plan status.')
 
     plan.status = new_status
-    plan.save(update_fields=['status', 'updated_at'])
 
-    return plan
-
-
-@transaction.atomic
-def execute_ai_plan(*, user, plan_id):
-    plan = (
-        AIPlan.objects
-        .select_for_update()
-        .filter(created_by=user, id=plan_id)
-        .first()
+    plan.save(
+        update_fields=[
+            'status',
+            'actions_hash',
+            'updated_at',
+        ]
     )
 
-    if plan is None:
-        raise PermissionDenied(
-            'Plan not found or access denied.'
-        )
-
-    if plan.status != AIPlan.Status.APPROVED:
-        raise ValidationError(
-            'Only approved plans can be executed.'
-        )
-
-    if not isinstance(plan.actions, list) or not plan.actions:
-        raise ValidationError('Plan has no valid actions.')
-
-    for action in plan.actions:
-        if not isinstance(action, dict):
-            raise ValidationError('Invalid action format.')
-
-        result = execute_action(
-            user=user,
-            action=action,
-        )
-
-        AIActionLog.objects.create(
-            plan=plan,
-            action_type=action['action_type'],
-            input_data=action,
-            output_data={
-                'id': result.id,
-                'label': (
-                    getattr(result, 'title', None)
-                    or getattr(result, 'name', '')
-                ),
-            },
-            status=AIActionLog.Status.SUCCESS,
-        )
-
-    plan.status = AIPlan.Status.EXECUTED
-    plan.save(update_fields=['status', 'updated_at'])
-
     return plan
+
+
+def execute_ai_plan(*, user, plan_id):
+    try:
+        with transaction.atomic():
+            plan = (
+                AIPlan.objects
+                .select_for_update()
+                .filter(created_by=user, id=plan_id)
+                .first()
+            )
+
+            if plan is None:
+                raise PermissionDenied(
+                    'Plan not found or access denied.'
+                )
+
+            if plan.status != AIPlan.Status.APPROVED:
+                raise ValidationError(
+                    'Only approved plans can be executed.'
+                )
+            if not plan.actions_hash:
+                raise ValidationError(
+                    'Plan integrity hash is missing.'
+                )
+
+            current_hash = calculate_actions_hash(
+                plan.actions
+            )
+
+            if current_hash != plan.actions_hash:
+                raise ValidationError(
+                    'Plan actions have been modified.'
+                )
+
+            if not isinstance(plan.actions, list) or not plan.actions:
+                raise ValidationError('Plan has no valid actions.')
+
+            results = []
+
+            for action in plan.actions:
+                if not isinstance(action, dict):
+                    raise ValidationError('Invalid action format.')
+
+                result = execute_action(
+                    user=user,
+                    action=action,
+                )
+
+                results.append({
+                    'action_type': action['action_type'],
+                    'input_data': action,
+                    'output_data': {
+                        'id': result.id,
+                        'label': (
+                            getattr(result, 'title', None)
+                            or getattr(result, 'name', '')
+                        ),
+                    },
+                })
+
+            plan.status = AIPlan.Status.EXECUTED
+            plan.save(update_fields=['status', 'updated_at'])
+
+            for item in results:
+                AIActionLog.objects.create(
+                    plan=plan,
+                    action_type=item['action_type'],
+                    input_data=item['input_data'],
+                    output_data=item['output_data'],
+                    status=AIActionLog.Status.SUCCESS,
+                )
+
+            return plan
+
+    except Exception as exc:
+        # Xatolik transaction rollback bo'lgandan keyin log saqlanadi.
+        if isinstance(exc, (PermissionDenied, ValidationError)):
+            raise
+
+        with transaction.atomic():
+            failed_plan = AIPlan.objects.filter(
+                created_by=user,
+                id=plan_id,
+                status=AIPlan.Status.APPROVED,
+            ).first()
+
+            if failed_plan:
+                AIActionLog.objects.create(
+                    plan=failed_plan,
+                    action_type='PLAN_EXECUTION',
+                    input_data={'plan_id': plan_id},
+                    output_data={},
+                    status=AIActionLog.Status.FAILED,
+                    error_message=str(exc)[:2000],
+                )
+
+        raise
+
+
+
+def calculate_actions_hash(actions):
+    serialized_actions = json.dumps(
+        actions,
+        sort_keys=True,
+        separators=(',', ':'),
+        ensure_ascii=False,
+    )
+
+    return hashlib.sha256(
+        serialized_actions.encode('utf-8')
+    ).hexdigest()

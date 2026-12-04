@@ -70,6 +70,7 @@ class AIActionLogSerializer(serializers.ModelSerializer):
             'input_data',
             'output_data',
             'status',
+            'error_message',
             'created_at',
         ]
         read_only_fields = fields

@@ -29,7 +29,13 @@ class AIAssistantAPITests(APITestCase):
             created_by=self.user,
             title='Test AI Plan',
             description='Test plan description',
-            actions=[]
+            actions=[
+                {
+                    'action_type': 'create_task',
+                    'project_id': 1,
+                    'title': 'Test task',
+                }
+            ],
         )
 
         self.conversations_url = '/api/v1/ai/conversations/'
