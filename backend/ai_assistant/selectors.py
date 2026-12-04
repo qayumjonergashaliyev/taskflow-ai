@@ -3,6 +3,7 @@ from .models import (
     AIMessage,
     AIPlan,
     AIUsage,
+    AIActionLog,
 )
 
 
@@ -38,3 +39,17 @@ def get_plan_by_id(*, user, plan_id):
 
 def get_user_ai_usage(user):
     return AIUsage.objects.filter(user=user)
+
+
+def get_user_action_logs(user):
+    return AIActionLog.objects.filter(
+        plan__created_by=user
+    ).select_related('plan')
+
+
+def get_plan_action_logs(*, user, plan_id):
+    return AIActionLog.objects.filter(
+        plan__created_by=user,
+        plan_id=plan_id,
+    ).select_related('plan')
+

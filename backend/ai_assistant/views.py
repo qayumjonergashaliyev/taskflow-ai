@@ -10,12 +10,15 @@ from .serializers import (
     AIConversationSerializer,
     AIMessageSerializer,
     AIPlanSerializer,
+    AIActionLogSerializer,
 )
 from .selectors import (
     get_user_conversations,
     get_conversation_by_id,
     get_conversation_messages,
     get_user_plans,
+    get_user_action_logs,
+    get_plan_action_logs,
 )
 from .services import (
     create_conversation,
@@ -172,3 +175,22 @@ class AIGeneratePlanView(APIView):
             serializer.data,
             status=status.HTTP_201_CREATED,
         )
+
+
+class AIActionLogListView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request, plan_id=None):
+        if plan_id is not None:
+            logs = get_plan_action_logs(
+                user=request.user,
+                plan_id=plan_id,
+            )
+        else:
+            logs = get_user_action_logs(request.user)
+
+        serializer = AIActionLogSerializer(
+            logs,
+            many=True,
+        )
+        return Response(serializer.data)
