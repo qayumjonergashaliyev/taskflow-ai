@@ -23,6 +23,8 @@ kombu==5.7.0
 openai==3.62.2
 packaging==26.4
 prompt_toolkit==3.0.53
+psycopg==3.3.9
+psycopg-binary==3.3.9
 pydantic==2.14.4
 pydantic_core==2.50.5
 PyJWT==2.15.1
