@@ -1,3 +1,4 @@
+
 from django.db.models import Q
 from rest_framework.exceptions import ValidationError
 
@@ -13,14 +14,26 @@ def prepare_create_task(
     description='',
     priority=Task.Priority.MEDIUM,
 ):
+    if (
+        isinstance(project_id, bool)
+        or not isinstance(project_id, (int, str))
+        or not str(project_id).isdigit()
+        or int(project_id) <= 0
+    ):
+        raise ValidationError({
+            'project_id': 'Invalid project ID.'
+        })
+
+    project_id = int(project_id)
+
     if not isinstance(title, str) or not title.strip():
         raise ValidationError({
             'title': 'Task title is required.'
         })
 
-    if len(title.strip()) > 255:
+    if len(title.strip()) > Task._meta.get_field('title').max_length:
         raise ValidationError({
-            'title': 'Task title cannot exceed 255 characters.'
+            'title': 'Task title is too long.'
         })
 
     if not isinstance(description, str):
@@ -36,13 +49,6 @@ def prepare_create_task(
     if priority not in Task.Priority.values:
         raise ValidationError({
             'priority': 'Invalid task priority.'
-        })
-
-    try:
-        project_id = int(project_id)
-    except (TypeError, ValueError):
-        raise ValidationError({
-            'project_id': 'Invalid project ID.'
         })
 
     project = (

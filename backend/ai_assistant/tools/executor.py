@@ -1,11 +1,9 @@
-
 from rest_framework.exceptions import ValidationError
-
 from projects.models import Project
 from projects.services import create_project
 from tasks.models import Task
 from tasks.services import create_task
-from workspaces.models import Workspace
+from django.db.models import Q
 
 
 def validate_positive_id(value, field_name):
@@ -154,14 +152,16 @@ def execute_create_task(*, user, action):
             'priority': 'Invalid task priority.'
         })
 
-    project = Project.objects.filter(
-        id=action['project_id'],
-        workspace__in=Workspace.objects.filter(
-            owner=user
-        ) | Workspace.objects.filter(
-            memberships__user=user
-        ),
-    ).distinct().first()
+    project = (
+        Project.objects
+        .filter(id=action['project_id'])
+        .filter(
+            Q(workspace__owner=user) |
+            Q(workspace__memberships__user=user)
+        )
+        .distinct()
+        .first()
+    )
 
     if project is None:
         raise ValidationError(

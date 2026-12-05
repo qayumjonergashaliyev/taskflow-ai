@@ -1,15 +1,23 @@
+
 from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
 from django.test import TestCase
-from rest_framework.exceptions import ValidationError, PermissionDenied
+from rest_framework.exceptions import (
+    ValidationError,
+    PermissionDenied,
+    NotFound,
+)
 
 from ai_assistant.models import (
     AIConversation,
     AIPlan,
     AIActionLog,
 )
-from ai_assistant.services import execute_ai_plan
+from ai_assistant.services import (
+    execute_ai_plan,
+    update_ai_plan_status,
+)
 from projects.models import Project
 from workspaces.models import Workspace, WorkspaceMembership
 
@@ -63,8 +71,6 @@ class AIPlanExecutionTests(TestCase):
         )
 
     def approve_plan(self):
-        from ai_assistant.services import update_ai_plan_status
-
         return update_ai_plan_status(
             user=self.owner,
             plan_id=self.plan.id,
@@ -112,7 +118,6 @@ class AIPlanExecutionTests(TestCase):
             ).exists()
         )
 
-    
     def test_invalid_action_rolls_back_transaction(self):
         self.approve_plan()
 
@@ -201,3 +206,83 @@ class AIPlanExecutionTests(TestCase):
         )
 
         self.assertEqual(Project.objects.count(), 0)
+
+    def test_execution_fails_after_workspace_membership_is_revoked(self):
+        membership = WorkspaceMembership.objects.create(
+            workspace=self.workspace,
+            user=self.other_user,
+            role='MEMBER',
+        )
+
+        conversation = AIConversation.objects.create(
+            user=self.other_user,
+            title='Member project planning',
+        )
+
+        plan = AIPlan.objects.create(
+            conversation=conversation,
+            created_by=self.other_user,
+            title='Create website project',
+            actions=[
+                {
+                    'action_type': 'create_project',
+                    'workspace_id': self.workspace.id,
+                    'name': 'Website Redesign',
+                    'description': 'Redesign the website',
+                }
+            ],
+        )
+
+        update_ai_plan_status(
+            user=self.other_user,
+            plan_id=plan.id,
+            new_status=AIPlan.Status.APPROVED,
+        )
+
+        membership.delete()
+
+        with self.assertRaises(NotFound):
+            execute_ai_plan(
+                user=self.other_user,
+                plan_id=plan.id,
+            )
+
+        self.assertFalse(
+            Project.objects.filter(
+                name='Website Redesign',
+                workspace=self.workspace,
+            ).exists()
+        )
+
+    def test_modified_actions_cannot_be_executed(self):
+        self.approve_plan()
+
+        self.plan.refresh_from_db()
+
+        # Tasdiqlangan rejadagi actionni o'zgartiramiz.
+        self.plan.actions[0]['name'] = 'Modified Project'
+
+        # Hashni ataylab yangilamaymiz.
+        self.plan.save(update_fields=['actions'])
+
+        with self.assertRaises(ValidationError):
+            execute_ai_plan(
+                user=self.owner,
+                plan_id=self.plan.id,
+            )
+
+        # O'zgartirilgan Project yaratilmaganini tekshiramiz.
+        self.assertFalse(
+            Project.objects.filter(
+                name='Modified Project',
+                workspace=self.workspace,
+            ).exists()
+        )
+
+        self.plan.refresh_from_db()
+
+        self.assertEqual(
+            self.plan.status,
+            AIPlan.Status.APPROVED,
+        )
+
