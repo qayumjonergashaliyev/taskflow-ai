@@ -8,6 +8,20 @@ services:
       - redis_data:/data
     command: redis-server --appendonly yes
     restart: unless-stopped
+  db:
+    image: postgres:17-alpine
+    container_name: taskflow_postgres
+    environment:
+      POSTGRES_DB: ${DB_NAME}
+      POSTGRES_USER: ${DB_USER}
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    restart: unless-stopped
 
 volumes:
   redis_data:
+  postgres_data:
+
