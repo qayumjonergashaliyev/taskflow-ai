@@ -1,110 +1,184 @@
+
 from datetime import timedelta
 
-from django.contrib.auth import get_user_model
 from django.test import TestCase
 from django.utils import timezone
 
-from workspaces.models import Workspace, WorkspaceMembership
+from users.models import User
+from workspaces.models import Workspace
 from projects.models import Project
 from tasks.models import Task
 from notifications.models import Notification
-from notifications.tasks import send_deadline_reminders
+from notifications.tasks import (
+    create_notification_task,
+    send_deadline_reminders,
+)
 
 
-User = get_user_model()
-
-
-class DeadlineReminderTaskTests(TestCase):
+class NotificationTaskTests(TestCase):
 
     def setUp(self):
-        self.user = User.objects.create_user(
-            username='testuser',
-            email='test@example.com',
-            password='test-password-123'
+        self.owner = User.objects.create_user(
+            username='owner',
+            email='owner@test.com',
+            password='TestPass123!'
+        )
+        self.assignee = User.objects.create_user(
+            username='assignee',
+            email='assignee@test.com',
+            password='TestPass123!'
         )
 
         self.workspace = Workspace.objects.create(
             name='Test Workspace',
-            owner=self.user
-        )
-
-        WorkspaceMembership.objects.create(
-            workspace=self.workspace,
-            user=self.user,
-            role=WorkspaceMembership.Role.ADMIN
+            owner=self.owner
         )
 
         self.project = Project.objects.create(
             workspace=self.workspace,
             name='Test Project',
-            created_by=self.user
+            created_by=self.owner
         )
 
-    def create_task(self, title, due_date, status=Task.Status.TODO):
-        return Task.objects.create(
-            project=self.project,
-            title=title,
-            created_by=self.user,
-            assigned_to=self.user,
-            due_date=due_date,
-            status=status
+    def create_task(self, **kwargs):
+        defaults = {
+            'project': self.project,
+            'title': 'Test Task',
+            'created_by': self.owner,
+            'assigned_to': self.assignee,
+            'due_date': timezone.now() + timedelta(hours=12),
+            'status': Task.Status.TODO,
+        }
+        defaults.update(kwargs)
+        return Task.objects.create(**defaults)
+
+    # CREATE NOTIFICATION TASK
+
+    def test_create_notification_task_without_related_task(self):
+        notification_id = create_notification_task.run(
+            recipient_id=self.assignee.id,
+            notification_type=Notification.Type.TASK_ASSIGNED,
+            title='New task assigned',
+            message='You have a new task.'
         )
 
-    def test_creates_reminder_for_upcoming_task(self):
-        task = self.create_task(
-            title='Upcoming task',
-            due_date=timezone.now() + timedelta(hours=12)
-        )
+        notification = Notification.objects.get(id=notification_id)
 
-        created_count = send_deadline_reminders()
-
-        self.assertEqual(created_count, 1)
-
-        notification = Notification.objects.get(
-            related_task=task,
-            notification_type=Notification.Type.TASK_DUE_SOON
-        )
-
-        self.assertEqual(notification.recipient, self.user)
+        self.assertEqual(notification.recipient, self.assignee)
         self.assertEqual(
-            notification.title,
-            'Task deadline approaching'
+            notification.notification_type,
+            Notification.Type.TASK_ASSIGNED
+        )
+        self.assertEqual(notification.title, 'New task assigned')
+        self.assertEqual(notification.message, 'You have a new task.')
+        self.assertIsNone(notification.related_task)
+
+    def test_create_notification_task_with_related_task(self):
+        task = self.create_task()
+
+        notification_id = create_notification_task.run(
+            recipient_id=self.assignee.id,
+            notification_type=Notification.Type.TASK_ASSIGNED,
+            title='New task assigned',
+            message='A task was assigned to you.',
+            related_task_id=task.id
         )
 
-    def test_does_not_create_duplicate_reminder(self):
-        task = self.create_task(
+        notification = Notification.objects.get(id=notification_id)
+
+        self.assertEqual(notification.related_task, task)
+        self.assertEqual(notification.recipient, self.assignee)
+
+    # SEND DEADLINE REMINDERS
+
+    def test_send_deadline_reminders(self):
+        now = timezone.now()
+
+        # Eslatma yaratilishi kerak
+        upcoming_task = self.create_task(
             title='Upcoming task',
-            due_date=timezone.now() + timedelta(hours=12)
+            due_date=now + timedelta(hours=12),
+            status=Task.Status.TODO
         )
 
-        first_count = send_deadline_reminders()
-        second_count = send_deadline_reminders()
-
-        self.assertEqual(first_count, 1)
-        self.assertEqual(second_count, 0)
-
-        self.assertEqual(
-            Notification.objects.filter(
-                related_task=task,
-                notification_type=Notification.Type.TASK_DUE_SOON
-            ).count(),
-            1
+        # Oldindan eslatma yuborilgan — qayta yuborilmasligi kerak
+        already_notified_task = self.create_task(
+            title='Already notified task',
+            due_date=now + timedelta(hours=10)
         )
 
-    def test_does_not_notify_completed_task(self):
+        Notification.objects.create(
+            recipient=self.assignee,
+            notification_type=Notification.Type.TASK_DUE_SOON,
+            title='Task deadline approaching',
+            message='Previous reminder',
+            related_task=already_notified_task
+        )
+
+        # Muddati 24 soatdan keyin — eslatma yaratilmasligi kerak
+        self.create_task(
+            title='Distant task',
+            due_date=now + timedelta(hours=30)
+        )
+
+        # Muddati o'tgan — eslatma yaratilmasligi kerak
+        self.create_task(
+            title='Past task',
+            due_date=now - timedelta(hours=1)
+        )
+
+        # Bajarilgan vazifa — eslatma yaratilmasligi kerak
         self.create_task(
             title='Completed task',
-            due_date=timezone.now() + timedelta(hours=12),
+            due_date=now + timedelta(hours=5),
             status=Task.Status.DONE
         )
 
-        created_count = send_deadline_reminders()
+        # Mas'ul foydalanuvchisi yo'q — eslatma yaratilmasligi kerak
+        self.create_task(
+            title='Unassigned task',
+            due_date=now + timedelta(hours=5),
+            assigned_to=None
+        )
 
-        self.assertEqual(created_count, 0)
+        created_count = send_deadline_reminders.run()
+
+        self.assertEqual(created_count, 1)
+
+        reminder = Notification.objects.get(
+            recipient=self.assignee,
+            notification_type=Notification.Type.TASK_DUE_SOON,
+            related_task=upcoming_task
+        )
+
+        self.assertEqual(
+            reminder.title,
+            'Task deadline approaching'
+        )
+        self.assertEqual(
+            reminder.message,
+            'Your task "Upcoming task" is due soon.'
+        )
 
         self.assertEqual(
             Notification.objects.filter(
                 notification_type=Notification.Type.TASK_DUE_SOON
             ).count(),
-            0
+            2
+        )
+
+    def test_send_deadline_reminders_with_no_upcoming_tasks(self):
+        self.create_task(
+            title='Distant task',
+            due_date=timezone.now() + timedelta(days=3)
+        )
+
+        created_count = send_deadline_reminders.run()
+
+        self.assertEqual(created_count, 0)
+
+        self.assertFalse(
+            Notification.objects.filter(
+                notification_type=Notification.Type.TASK_DUE_SOON
+            ).exists()
         )
