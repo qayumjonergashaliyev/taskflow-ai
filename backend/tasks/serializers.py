@@ -10,6 +10,11 @@ class TaskSerializer(serializers.ModelSerializer):
         read_only=True
     )
 
+    title = serializers.CharField(
+        allow_blank=True,
+        trim_whitespace=False
+    )
+
     assigned_to_username = serializers.CharField(
         source='assigned_to.username',
         read_only=True,
@@ -54,7 +59,6 @@ class TaskSerializer(serializers.ModelSerializer):
                 'Task title cannot be empty.'
             )
         return value.strip()
-
 
 class TaskStatusSerializer(serializers.Serializer):
     status = serializers.ChoiceField(

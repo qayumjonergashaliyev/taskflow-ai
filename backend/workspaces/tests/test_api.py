@@ -173,3 +173,18 @@ class WorkspaceAPITests(TestCase):
             mock_delay.call_args.kwargs["notification_type"],
             Notification.Type.MEMBER_ADDED
         )
+
+    def test_add_member_to_nonexistent_workspace(self):
+        self.client.force_authenticate(user=self.owner)
+
+        response = self.client.post(
+            "/api/v1/workspaces/99999/members/",
+            {"user": self.other_user.id},
+            format="json"
+        )
+
+        self.assertEqual(response.status_code, 404)
+        self.assertEqual(
+            response.data["detail"],
+            "Workspace not found."
+        )

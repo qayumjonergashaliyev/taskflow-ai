@@ -196,3 +196,7 @@ class ProjectDetailViewTests(APITestCase):
             response.status_code,
             status.HTTP_401_UNAUTHORIZED
         )
+
+    def test_project_string_representation(self):
+        project = Project(name='Website Development')
+        self.assertEqual(str(project), 'Website Development')

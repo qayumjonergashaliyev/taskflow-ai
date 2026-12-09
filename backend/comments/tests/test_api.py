@@ -1,4 +1,3 @@
-
 from django.contrib.auth import get_user_model
 from rest_framework.test import APITestCase
 from rest_framework import status
@@ -171,3 +170,48 @@ class CommentAPITests(APITestCase):
             ).exists()
         )
 
+    def test_member_can_filter_comments_by_task(self):
+        another_task = Task.objects.create(
+            project=self.project,
+            title='Another Task',
+            created_by=self.owner
+        )
+
+        Comment.objects.create(
+            task=self.task,
+            author=self.owner,
+            content='First task comment'
+        )
+        Comment.objects.create(
+            task=another_task,
+            author=self.owner,
+            content='Second task comment'
+        )
+
+        self.client.force_authenticate(self.member)
+
+        response = self.client.get(
+            self.url,
+            {'task': self.task.id}
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(len(response.data), 1)
+        self.assertEqual(response.data[0]['content'], 'First task comment')
+
+
+    def test_member_can_delete_own_comment(self):
+        comment = Comment.objects.create(
+            task=self.task,
+            author=self.member,
+            content='Comment to delete'
+        )
+
+        self.client.force_authenticate(self.member)
+
+        response = self.client.delete(
+            f'{self.url}{comment.id}/'
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_204_NO_CONTENT)
+        self.assertFalse(Comment.objects.filter(id=comment.id).exists())

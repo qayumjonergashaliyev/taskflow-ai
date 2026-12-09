@@ -5,6 +5,7 @@ from rest_framework import status
 from workspaces.models import Workspace, WorkspaceMembership
 from projects.models import Project
 from tasks.models import Task
+from tasks.serializers import TaskSerializer
 
 
 User = get_user_model()
@@ -102,4 +103,33 @@ class TaskAPITests(APITestCase):
         self.assertEqual(response.status_code, status.HTTP_204_NO_CONTENT)
         self.assertFalse(
             Task.objects.filter(id=self.task.id).exists()
+        )
+
+    def test_task_title_with_only_spaces(self):
+        serializer = TaskSerializer(data={
+            'project': self.project.id,
+            'title': '   ',
+        })
+
+        self.assertFalse(serializer.is_valid())
+        self.assertIn('title', serializer.errors)
+        self.assertEqual(
+            str(serializer.errors['title'][0]),
+            'Task title cannot be empty.'
+        )
+
+    def test_change_status_of_nonexistent_task(self):
+        response = self.client.patch(
+            '/api/v1/tasks/999999/status/',
+            {'status': 'IN_PROGRESS'},
+            format='json'
+        )
+
+        self.assertEqual(
+            response.status_code,
+            status.HTTP_404_NOT_FOUND
+        )
+        self.assertEqual(
+            response.data['detail'],
+            'Task not found.'
         )

@@ -123,3 +123,17 @@ class AnalyticsAPITests(APITestCase):
             response.status_code,
             status.HTTP_401_UNAUTHORIZED
         )
+
+    def test_invalid_zero_workspace_id_returns_400(self):
+        self.client.force_authenticate(user=self.member)
+
+        response = self.client.get(
+            self.url,
+            {'workspace_id': '0'}
+        )
+
+        self.assertEqual(
+            response.status_code,
+            status.HTTP_400_BAD_REQUEST
+        )
+        self.assertIn('workspace_id', response.data)

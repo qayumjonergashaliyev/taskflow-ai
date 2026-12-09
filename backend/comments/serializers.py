@@ -8,6 +8,11 @@ class CommentSerializer(serializers.ModelSerializer):
         read_only=True
     )
 
+    content = serializers.CharField(
+        allow_blank=True,
+        trim_whitespace=False
+    )
+
     class Meta:
         model = Comment
         fields = [
