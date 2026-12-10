@@ -1,8 +1,7 @@
-from rest_framework import generics
+from rest_framework import generics, status
 from rest_framework.permissions import IsAuthenticated
-from rest_framework.exceptions import PermissionDenied
+from rest_framework.response import Response
 
-from .models import Comment
 from .serializers import CommentSerializer
 from .selectors import get_user_comments
 from .services import (
@@ -42,9 +41,6 @@ class CommentListCreateView(generics.ListCreateAPIView):
 
         output = self.get_serializer(self.created_comment)
 
-        from rest_framework.response import Response
-        from rest_framework import status
-
         return Response(
             output.data,
             status=status.HTTP_201_CREATED
@@ -62,14 +58,12 @@ class CommentDetailView(generics.RetrieveUpdateDestroyAPIView):
         return get_user_comments(self.request.user)
 
     def perform_update(self, serializer):
-        comment = self.get_object()
-
         updated = update_comment(
-            comment=comment,
+            comment=serializer.instance,
             user=self.request.user,
             content=serializer.validated_data.get(
                 'content',
-                comment.content
+                serializer.instance.content
             )
         )
 

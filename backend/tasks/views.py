@@ -2,7 +2,7 @@ from rest_framework import generics, status
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
-from rest_framework.exceptions import PermissionDenied
+from rest_framework.pagination import PageNumberPagination
 
 from .models import Task
 from .serializers import TaskSerializer, TaskStatusSerializer
@@ -14,7 +14,7 @@ from .services import (
     update_task,
     change_task_status,
 )
-from rest_framework.pagination import PageNumberPagination
+
 
 class TaskPagination(PageNumberPagination):
     page_size = 20
@@ -32,11 +32,10 @@ class TaskListCreateView(generics.ListCreateAPIView):
         return filter_tasks(queryset, self.request.query_params)
 
     def perform_create(self, serializer):
-        task = create_task(
+        self.created_task = create_task(
             user=self.request.user,
             validated_data=serializer.validated_data
         )
-        self.created_task = task
 
     def create(self, request, *args, **kwargs):
         serializer = self.get_serializer(data=request.data)
@@ -45,12 +44,19 @@ class TaskListCreateView(generics.ListCreateAPIView):
         self.perform_create(serializer)
 
         output = self.get_serializer(self.created_task)
-        return Response(output.data, status=status.HTTP_201_CREATED)
+
+        return Response(
+            output.data,
+            status=status.HTTP_201_CREATED
+        )
 
 
 class TaskDetailView(generics.RetrieveUpdateDestroyAPIView):
     serializer_class = TaskSerializer
-    permission_classes = [IsAuthenticated, IsTaskWorkspaceMember]
+    permission_classes = [
+        IsAuthenticated,
+        IsTaskWorkspaceMember
+    ]
 
     def get_queryset(self):
         return get_user_tasks(self.request.user)
@@ -97,9 +103,3 @@ class TaskStatusUpdateView(APIView):
         )
 
         return Response(TaskSerializer(task).data)
-
-
-class TaskPagination(PageNumberPagination):
-    page_size = 20
-    page_size_query_param = 'page_size'
-    max_page_size = 100

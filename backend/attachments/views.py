@@ -1,5 +1,6 @@
-from rest_framework import generics
+from rest_framework import generics, status
 from rest_framework.permissions import IsAuthenticated
+from rest_framework.response import Response
 
 from .serializers import AttachmentSerializer
 from .selectors import get_user_attachments
@@ -32,9 +33,6 @@ class AttachmentListCreateView(generics.ListCreateAPIView):
         )
 
         output = self.get_serializer(attachment)
-
-        from rest_framework.response import Response
-        from rest_framework import status
 
         return Response(
             output.data,

@@ -1,16 +1,16 @@
-from django.shortcuts import render
-from rest_framework import generics
-from rest_framework.permissions import IsAuthenticated
-from .models import Workspace, WorkspaceMembership
-from .serializers import WorkspaceSerializer
 from django.contrib.auth import get_user_model
-from rest_framework import status
+
+from rest_framework import generics, status
+from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.exceptions import PermissionDenied
 from rest_framework.views import APIView
 
 from .models import Workspace, WorkspaceMembership
-from .serializers import WorkspaceMembershipSerializer
+from .serializers import (
+    WorkspaceSerializer,
+    WorkspaceMembershipSerializer,
+)
 
 from notifications.models import Notification
 from notifications.services import create_notification
@@ -37,6 +37,7 @@ class WorkspaceListCreateView(generics.ListCreateAPIView):
             role=WorkspaceMembership.Role.ADMIN
         )
 
+
 class WorkspaceMembersView(APIView):
     permission_classes = [IsAuthenticated]
 
@@ -54,12 +55,17 @@ class WorkspaceMembersView(APIView):
         ).exists()
 
         if not is_member and workspace.owner_id != user.id:
-            raise PermissionDenied("You are not a workspace member.")
+            raise PermissionDenied(
+                "You are not a workspace member."
+            )
 
         return workspace
 
     def get(self, request, workspace_id):
-        workspace = self.get_workspace(workspace_id, request.user)
+        workspace = self.get_workspace(
+            workspace_id,
+            request.user
+        )
 
         if workspace is None:
             return Response(
@@ -71,12 +77,18 @@ class WorkspaceMembersView(APIView):
             workspace=workspace
         )
 
-        serializer = WorkspaceMembershipSerializer(members, many=True)
+        serializer = WorkspaceMembershipSerializer(
+            members,
+            many=True
+        )
 
         return Response(serializer.data)
 
     def post(self, request, workspace_id):
-        workspace = self.get_workspace(workspace_id, request.user)
+        workspace = self.get_workspace(
+            workspace_id,
+            request.user
+        )
 
         if workspace is None:
             return Response(
@@ -89,15 +101,16 @@ class WorkspaceMembersView(APIView):
             or WorkspaceMembership.objects.filter(
                 workspace=workspace,
                 user=request.user,
-                role='ADMIN'
+                role=WorkspaceMembership.Role.ADMIN
             ).exists()
         )
 
         if not is_admin:
-            raise PermissionDenied("Only admins can add members.")
+            raise PermissionDenied(
+                "Only admins can add members."
+            )
 
         user_id = request.data.get('user')
-
         target_user = User.objects.filter(id=user_id).first()
 
         if not target_user:
@@ -106,10 +119,14 @@ class WorkspaceMembersView(APIView):
                 status=status.HTTP_404_NOT_FOUND
             )
 
-        membership, created = WorkspaceMembership.objects.get_or_create(
-            workspace=workspace,
-            user=target_user,
-            defaults={'role': 'MEMBER'}
+        membership, created = (
+            WorkspaceMembership.objects.get_or_create(
+                workspace=workspace,
+                user=target_user,
+                defaults={
+                    'role': WorkspaceMembership.Role.MEMBER
+                }
+            )
         )
 
         if not created:
@@ -123,7 +140,8 @@ class WorkspaceMembersView(APIView):
             notification_type=Notification.Type.MEMBER_ADDED,
             title='Added to a workspace',
             message=(
-                f'You have been added to the workspace: {workspace.name}'
+                f'You have been added to the workspace: '
+                f'{workspace.name}'
             )
         )
 

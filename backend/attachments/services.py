@@ -1,6 +1,10 @@
 from pathlib import Path
 
-from rest_framework.exceptions import PermissionDenied, NotFound
+from rest_framework.exceptions import (
+    PermissionDenied,
+    NotFound,
+    ValidationError,
+)
 
 from .models import Attachment
 from tasks.models import Task
@@ -28,12 +32,16 @@ def create_attachment(*, user, task_id, uploaded_file):
     if task is None:
         raise NotFound('Task not found.')
 
+    workspace = task.project.workspace
+
+    is_owner = workspace.owner_id == user.id
+
     is_member = WorkspaceMembership.objects.filter(
-        workspace=task.project.workspace,
+        workspace=workspace,
         user=user
     ).exists()
 
-    if not is_member:
+    if not is_owner and not is_member:
         raise PermissionDenied(
             'You are not a member of this workspace.'
         )
@@ -41,13 +49,11 @@ def create_attachment(*, user, task_id, uploaded_file):
     extension = Path(uploaded_file.name).suffix.lower()
 
     if extension not in ALLOWED_EXTENSIONS:
-        from rest_framework.exceptions import ValidationError
         raise ValidationError(
             'This file format is not allowed.'
         )
 
     if uploaded_file.size > MAX_FILE_SIZE:
-        from rest_framework.exceptions import ValidationError
         raise ValidationError(
             'File size cannot exceed 10 MB.'
         )
@@ -69,7 +75,7 @@ def delete_attachment(*, attachment, user):
         or WorkspaceMembership.objects.filter(
             workspace=workspace,
             user=user,
-            role='ADMIN'
+            role=WorkspaceMembership.Role.ADMIN
         ).exists()
     )
 
@@ -78,4 +84,5 @@ def delete_attachment(*, attachment, user):
             'You cannot delete this attachment.'
         )
 
+    attachment.file.delete(save=False)
     attachment.delete()
