@@ -44,10 +44,18 @@ def generate_ai_reply(*, conversation):
 
     # Mock provider string, OpenAI provider dictionary qaytaradi.
     if isinstance(result, dict):
-        answer = result.get('content', '').strip()
+        answer = result.get('content')
         usage = result.get('usage')
         model_name = result.get('model', settings.OPENAI_MODEL)
-    else:
+
+        if not isinstance(answer, str):
+            raise AIProviderUnavailable(
+                'AI returned an invalid response.'
+            )
+
+        answer = answer.strip()
+
+    elif isinstance(result, str):
         answer = result.strip()
         usage = None
         model_name = 'mock'
