@@ -1,0 +1,97 @@
+
+# ==================================
+# PYTHON
+# ==================================
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+*.so
+
+# Virtual environments
+venv/
+.venv/
+env/
+ENV/
+
+# Environment variables
+.env
+.env.*
+!.env.example
+
+# Django
+*.log
+db.sqlite3
+sqlite_backup.json
+media/
+staticfiles/
+
+# Testing
+.pytest_cache/
+.coverage
+.coverage.*
+htmlcov/
+.tox/
+.nox/
+
+# Python packaging
+build/
+dist/
+*.egg-info/
+.eggs/
+
+# ==================================
+# NODE.JS / REACT / VITE
+# ==================================
+node_modules/
+frontend/node_modules/
+
+# Build output
+dist/
+build/
+frontend/dist/
+frontend/build/
+
+# Vite
+.vite/
+frontend/.vite/
+
+# Environment variables
+frontend/.env
+frontend/.env.*
+!frontend/.env.example
+
+# Logs
+npm-debug.log*
+yarn-debug.log*
+pnpm-debug.log*
+lerna-debug.log*
+
+# Package manager files
+# package-lock.json is intentionally tracked
+# yarn.lock is intentionally tracked
+# pnpm-lock.yaml is intentionally tracked
+
+# Testing
+coverage/
+.nyc_output/
+
+# ==================================
+# IDE
+# ==================================
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# ==================================
+# OS
+# ==================================
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# ==================================
+# DOCKER
+# ==================================
+*.pid
