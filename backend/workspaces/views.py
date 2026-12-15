@@ -149,3 +149,58 @@ class WorkspaceMembersView(APIView):
             WorkspaceMembershipSerializer(membership).data,
             status=status.HTTP_201_CREATED
         )
+
+
+class WorkspaceMemberRoleView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def patch(self, request, workspace_id, member_id):
+        workspace = Workspace.objects.filter(
+            id=workspace_id
+        ).first()
+
+        if not workspace:
+            return Response(
+                {"detail": "Workspace not found."},
+                status=status.HTTP_404_NOT_FOUND
+            )
+
+        is_admin = (
+            workspace.owner_id == request.user.id
+            or WorkspaceMembership.objects.filter(
+                workspace=workspace,
+                user=request.user,
+                role=WorkspaceMembership.Role.ADMIN
+            ).exists()
+        )
+
+        if not is_admin:
+            raise PermissionDenied(
+                "Only admins can change member roles."
+            )
+
+        membership = WorkspaceMembership.objects.filter(
+            workspace=workspace,
+            id=member_id
+        ).first()
+
+        if not membership:
+            return Response(
+                {"detail": "Member not found."},
+                status=status.HTTP_404_NOT_FOUND
+            )
+
+        new_role = request.data.get('role')
+
+        if new_role not in WorkspaceMembership.Role.values:
+            return Response(
+                {"detail": "Invalid role."},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+
+        membership.role = new_role
+        membership.save(update_fields=['role'])
+
+        return Response(
+            WorkspaceMembershipSerializer(membership).data
+        )

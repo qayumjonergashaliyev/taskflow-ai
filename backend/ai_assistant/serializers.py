@@ -17,15 +17,12 @@ class AIConversationSerializer(serializers.ModelSerializer):
 
 
 class AIMessageSerializer(serializers.ModelSerializer):
+    content = serializers.CharField(max_length=10000, trim_whitespace=True)
+
     class Meta:
         model = AIMessage
-        content = serializers.CharField(
-            max_length=10000,
-            trim_whitespace=True
-        )
         fields = ['id', 'role', 'content', 'created_at']
         read_only_fields = ['id', 'role', 'created_at']
-
 
 class AIUsageSerializer(serializers.ModelSerializer):
     class Meta:

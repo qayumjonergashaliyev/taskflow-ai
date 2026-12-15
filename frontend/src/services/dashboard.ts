@@ -96,3 +96,91 @@ export const updateProject = async (
 
   return response.data
 }
+
+export const deleteProject = async (
+  accessToken: string,
+  projectId: number
+) => {
+  const response = await api.delete(`projects/${projectId}/`, {
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+    },
+  })
+
+  return response.data
+}
+
+export const createTask = async (
+  accessToken: string,
+  data: {
+    project: number
+    title: string
+    description: string
+    status: 'TODO' | 'IN_PROGRESS' | 'REVIEW' | 'DONE'
+    priority: 'LOW' | 'MEDIUM' | 'HIGH' | 'URGENT'
+    due_date: string | null
+  }
+) => {
+  const response = await api.post('tasks/', data, {
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+    },
+  })
+
+  return response.data
+}
+
+export const updateTask = async (
+  accessToken: string,
+  taskId: number,
+  data: {
+    project: number
+    title: string
+    description: string
+    status: 'TODO' | 'IN_PROGRESS' | 'REVIEW' | 'DONE'
+    priority: 'LOW' | 'MEDIUM' | 'HIGH' | 'URGENT'
+    due_date: string | null
+  }
+) => {
+  const response = await api.patch(`tasks/${taskId}/`, data, {
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+    },
+  })
+
+  return response.data
+}
+
+
+export const updateTaskStatus = async (
+  accessToken: string,
+  taskId: number,
+  status: 'TODO' | 'IN_PROGRESS' | 'REVIEW' | 'DONE'
+) => {
+  const response = await api.patch(
+    `tasks/${taskId}/status/`,
+    { status },
+    {
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+      },
+    }
+  )
+
+  return response.data
+}
+
+
+export const deleteTask = async (
+  accessToken: string,
+  taskId: number
+) => {
+  const response = await api.delete(`tasks/${taskId}/`, {
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+    },
+  })
+
+  return response.data
+}
+

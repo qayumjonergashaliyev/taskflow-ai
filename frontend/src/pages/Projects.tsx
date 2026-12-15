@@ -1,12 +1,38 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { getProjects, type Project } from '../services/dashboard'
+import { getProjects, deleteProject, type Project } from '../services/dashboard'
+
 
 function Projects() {
   const [projects, setProjects] = useState<Project[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [filter, setFilter] = useState('ALL')
+  const handleDelete = async (projectId: number) => {
+    const confirmed = window.confirm(
+        'Are you sure you want to delete this project?'
+    )
+
+    if (!confirmed) return
+
+    const token = localStorage.getItem('accessToken')
+
+    if (!token) {
+        setError('Please log in first.')
+        return
+    }
+
+    try {
+        await deleteProject(token, projectId)
+
+        setProjects(prev =>
+        prev.filter(project => project.id !== projectId)
+        )
+    } catch (err: any) {
+        console.error('DELETE PROJECT ERROR:', err.response?.data || err.message)
+        setError('Could not delete project.')
+    }
+    }
 
   useEffect(() => {
     const loadProjects = async () => {
@@ -115,6 +141,18 @@ function Projects() {
                 <p className="mt-5 text-xs text-slate-500">
                   Created: {new Date(project.created_at).toLocaleDateString()}
                 </p>
+                <Link
+                    to={`/projects/${project.id}/edit`}
+                    className="mt-4 inline-block rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium hover:bg-indigo-500"
+                    >
+                    Edit Project
+                </Link>
+                <button
+                    onClick={() => handleDelete(project.id)}
+                    className="mt-4 ml-3 rounded-lg bg-red-600 px-4 py-2 text-sm font-medium hover:bg-red-500"
+                    >
+                    Delete Project
+                </button>
               </div>
             ))}
           </div>
