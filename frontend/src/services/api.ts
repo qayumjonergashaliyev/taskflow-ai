@@ -1,4 +1,5 @@
-import axios from 'axios'
+
+import axios, { AxiosHeaders } from 'axios'
 
 const BASE_URL = 'http://127.0.0.1:8000/api/v1/'
 
@@ -8,6 +9,9 @@ const api = axios.create({
     'Content-Type': 'application/json',
   },
 })
+
+// Bitta umumiy refresh jarayoni
+let refreshPromise: Promise<string> | null = null
 
 // Har bir so'rovga access token qo'shish
 api.interceptors.request.use((config) => {
@@ -20,7 +24,7 @@ api.interceptors.request.use((config) => {
   return config
 })
 
-// Access token muddati tugaganda yangilash
+// 401 bo'lsa tokenni yangilash
 api.interceptors.response.use(
   (response) => response,
 
@@ -41,29 +45,61 @@ api.interceptors.response.use(
 
       if (!refreshToken) {
         localStorage.removeItem('accessToken')
+        localStorage.removeItem('refreshToken')
         window.location.href = '/login'
         return Promise.reject(error)
       }
 
+      // Agar refresh allaqachon boshlangan bo'lsa, uni kutamiz
+      if (!refreshPromise) {
+        refreshPromise = axios
+          .post(`${BASE_URL}auth/token/refresh/`, {
+            refresh: refreshToken,
+          })
+          .then((response) => {
+            const newAccessToken = response.data.access
+            const newRefreshToken = response.data.refresh
+
+            localStorage.setItem('accessToken', newAccessToken)
+
+            if (newRefreshToken) {
+              localStorage.setItem('refreshToken', newRefreshToken)
+            }
+
+            console.log('TOKEN REFRESH SUCCESS')
+
+            return newAccessToken
+          })
+          .catch((refreshError) => {
+            console.error('TOKEN REFRESH FAILED')
+
+            localStorage.removeItem('accessToken')
+            localStorage.removeItem('refreshToken')
+
+            window.location.href = '/login'
+
+            throw refreshError
+          })
+          .finally(() => {
+            refreshPromise = null
+          })
+      }
+
       try {
-        const response = await axios.post(
-          `${BASE_URL}auth/token/refresh/`,
-          { refresh: refreshToken }
+        const newAccessToken = await refreshPromise
+
+        originalRequest.headers = AxiosHeaders.from(
+          originalRequest.headers
         )
 
-        const newAccessToken = response.data.access
+        originalRequest.headers.set(
+          'Authorization',
+          `Bearer ${newAccessToken}`
+        )
 
-        localStorage.setItem('accessToken', newAccessToken)
-
-        originalRequest.headers.Authorization = `Bearer ${newAccessToken}`
-
+        // Avvalgi so'rovni qayta yuborish
         return api(originalRequest)
       } catch (refreshError) {
-        localStorage.removeItem('accessToken')
-        localStorage.removeItem('refreshToken')
-
-        window.location.href = '/login'
-
         return Promise.reject(refreshError)
       }
     }
